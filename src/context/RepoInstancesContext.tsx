@@ -101,6 +101,19 @@ interface RepoInstancesContextValue {
   ) => Promise<void>;
 
   removeBackend: (appId: string, groupId: string, backendId: string) => Promise<void>;
+  /** 重连引用模式后端（用最新账号），返回刷新的 backendId。 */
+  refreshCredentials: (appId: string, groupId: string, backendIds?: string[]) => Promise<string[]>;
+  /** 批量转换凭证来源。 */
+  convertCredentialMode: (
+    appId: string,
+    groupId: string,
+    target: 'config' | 'inline',
+  ) => Promise<{ converted: string[]; skipped: Array<{ backendId: string; reason: string }> }>;
+  /** 检查引用账号是否过期。 */
+  getCredentialStaleness: (
+    appId: string,
+    groupId: string,
+  ) => Promise<Array<{ backendId: string; accountBackendId?: string; reason: string }>>;
   removeGroup: (appId: string, groupId: string) => Promise<void>;
   flushInstance: (appId: string) => Promise<void>;
 }
@@ -124,6 +137,9 @@ const Context = createContext<RepoInstancesContextValue>({
   replaceBackend: async () => {},
   addBackend: async () => {},
   removeBackend: async () => {},
+  refreshCredentials: async () => [],
+  convertCredentialMode: async () => ({ converted: [], skipped: [] }),
+  getCredentialStaleness: async () => [],
   removeGroup: async () => {},
   flushInstance: async () => {},
 });
@@ -252,10 +268,10 @@ export function RepoInstancesProvider({ children }: { children: ReactNode }) {
   const getStatus = useCallback((appId: string) => registry.status(appId), [registry]);
 
   /** 组操作统一包装：失败记录到该 appId，成功后 bump。 */
-  const runGroupOp = useCallback(async (appId: string, op: () => Promise<void>) => {
+  const runGroupOp = useCallback(async <T,>(appId: string, op: () => Promise<T>): Promise<T> => {
     clearError(appId);
     try {
-      await op();
+      return await op();
     } catch (err) {
       recordError(appId, errorMessage(err));
       throw err;
@@ -291,6 +307,15 @@ export function RepoInstancesProvider({ children }: { children: ReactNode }) {
 
   const removeBackend = useCallback((appId: string, groupId: string, backendId: string) =>
     runGroupOp(appId, () => registry.removeBackend(appId, groupId, backendId)), [registry, runGroupOp]);
+
+  const refreshCredentials = useCallback((appId: string, groupId: string, backendIds?: string[]) =>
+    runGroupOp(appId, () => registry.refreshCredentials(appId, groupId, backendIds)), [registry, runGroupOp]);
+
+  const convertCredentialMode = useCallback((appId: string, groupId: string, target: 'config' | 'inline') =>
+    runGroupOp(appId, () => registry.convertCredentialMode(appId, groupId, target)), [registry, runGroupOp]);
+
+  const getCredentialStaleness = useCallback((appId: string, groupId: string) =>
+    registry.getCredentialStaleness(appId, groupId), [registry]);
 
   const removeGroup = useCallback((appId: string, groupId: string) =>
     runGroupOp(appId, () => registry.removeGroup(appId, groupId)), [registry, runGroupOp]);
@@ -351,6 +376,9 @@ export function RepoInstancesProvider({ children }: { children: ReactNode }) {
       replaceBackend,
       addBackend,
       removeBackend,
+      refreshCredentials,
+      convertCredentialMode,
+      getCredentialStaleness,
       removeGroup,
       flushInstance,
     }}>

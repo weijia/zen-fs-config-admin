@@ -452,6 +452,69 @@ export class RepoInstanceRegistry {
     await this.syncDescriptorCopy(this.require(appId), groupId);
   }
 
+  /**
+   * 重连引用模式后端，用配置组里的最新账号。
+   * 返回实际刷新的 backendId；核心不支持该方法时给出可读错误。
+   */
+  async refreshCredentials(appId: string, groupId: string, backendIds?: string[]): Promise<string[]> {
+    const instance = this.require(appId);
+    const repo = instance.repo as any;
+    if (typeof repo.refreshAppDataGroupCredentials !== 'function') {
+      throw new Error('当前核心版本不支持刷新引用账号（需要 zen-fs-config ≥ 0.11）');
+    }
+    const res = await repo.refreshAppDataGroupCredentials(groupId, backendIds);
+    const group = await repo.getAppDataGroup(groupId) as AppDataGroup;
+    instance.groups = instance.groups.map(info => info.id === groupId
+      ? {
+          ...info,
+          group,
+          backends: group.listDeclaredBackends(),
+          backendStates: Array.from(group.getBackendSyncStates().values()),
+          error: undefined,
+        }
+      : info);
+    await this.refresh(appId);
+    await this.syncDescriptorCopy(instance, groupId);
+    return (res?.refreshed ?? []) as string[];
+  }
+
+  /** 批量转换组内后端的凭证来源（config ↔ inline）。 */
+  async convertCredentialMode(
+    appId: string,
+    groupId: string,
+    target: 'config' | 'inline',
+  ): Promise<{ converted: string[]; skipped: Array<{ backendId: string; reason: string }> }> {
+    const instance = this.require(appId);
+    const repo = instance.repo as any;
+    if (typeof repo.convertAppDataGroupCredentialMode !== 'function') {
+      throw new Error('当前核心版本不支持批量转换凭证来源（需要 zen-fs-config ≥ 0.11）');
+    }
+    const res = await repo.convertAppDataGroupCredentialMode(groupId, target);
+    const group = await repo.getAppDataGroup(groupId) as AppDataGroup;
+    instance.groups = instance.groups.map(info => info.id === groupId
+      ? {
+          ...info,
+          group,
+          backends: group.listDeclaredBackends(),
+          backendStates: Array.from(group.getBackendSyncStates().values()),
+          error: undefined,
+        }
+      : info);
+    await this.refresh(appId);
+    await this.syncDescriptorCopy(instance, groupId);
+    return res;
+  }
+
+  /** 检查引用账号是否过期（只读，不改任何状态）。 */
+  async getCredentialStaleness(
+    appId: string,
+    groupId: string,
+  ): Promise<Array<{ backendId: string; accountBackendId?: string; reason: string }>> {
+    const group = this.requireGroup(appId, groupId) as any;
+    if (typeof group.checkCredentialStaleness !== 'function') return [];
+    return group.checkCredentialStaleness();
+  }
+
   /** 从组内删除后端。 */
   async removeBackend(appId: string, groupId: string, backendId: string): Promise<void> {
     const group = this.requireGroup(appId, groupId);

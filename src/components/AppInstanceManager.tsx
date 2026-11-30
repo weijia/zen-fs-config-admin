@@ -125,6 +125,9 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
     removeGroup,
     flushInstance,
     releaseInstance,
+    refreshCredentials,
+    convertCredentialMode,
+    getCredentialStaleness,
   } = useRepoInstances();
 
   const instance = getInstance(appId);
@@ -140,6 +143,24 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
   const [confirmBackend, setConfirmBackend] = useState<string | null>(null);
   const [confirmGroup, setConfirmGroup] = useState<string | null>(null);
   const [confirmRelease, setConfirmRelease] = useState(false);
+  /** `${groupId}/${backendId}` → 过期原因（来自核心的账号指纹对比）。 */
+  const [stale, setStale] = useState<Record<string, string>>({});
+
+  const refreshStaleness = useCallback(async () => {
+    if (!instance) return;
+    const map: Record<string, string> = {};
+    for (const g of instance.groups) {
+      try {
+        const entries = await getCredentialStaleness(appId, g.id);
+        for (const e of entries) map[`${g.id}/${e.backendId}`] = e.reason;
+      } catch { /* 检查失败不阻塞页面 */ }
+    }
+    setStale(map);
+  }, [instance, appId, getCredentialStaleness]);
+
+  useEffect(() => {
+    void refreshStaleness();
+  }, [refreshStaleness, status?.pairCount, instance?.groups.length]);
 
   useEffect(() => {
     if (!instance) return;
@@ -189,6 +210,25 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
     if (!value) { notify('组名不能为空'); return; }
     void run(() => renameGroup(appId, groupId, value), '改名已保存')
       .then(ok => { if (ok) setRename(null); });
+  };
+
+  const handleRefreshCredentials = (groupId: string) => {
+    void run(async () => {
+      const ids = await refreshCredentials(appId, groupId);
+      await refreshStaleness();
+      notify(ids.length ? `已刷新 ${ids.length} 个引用后端` : '没有需要刷新的引用后端');
+    }, '账号已刷新');
+  };
+
+  const handleConvertMode = (groupId: string, target: 'config' | 'inline') => {
+    void run(async () => {
+      const res = await convertCredentialMode(appId, groupId, target);
+      await refreshStaleness();
+      const skipped = res.skipped.length
+        ? `；跳过 ${res.skipped.length} 个（${res.skipped.map(s => s.backendId).join(', ')}）`
+        : '';
+      notify(`转换 ${res.converted.length} 个后端${skipped}`);
+    }, target === 'config' ? '已转为账号引用' : '已转回 inline');
   };
 
   const handleRemoveGroup = (groupId: string) => {
@@ -368,6 +408,35 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
                 </div>
               ) : (
                 <div style={{ display: 'flex', gap: 4, marginLeft: 'auto' }}>
+                  {(group.backends ?? []).some(b => (b as any).credentialMode === 'config') && (
+                    <button
+                      className="btn btn-sm btn-secondary"
+                      onClick={() => handleRefreshCredentials(group.id)}
+                      disabled={busy || !!group.error}
+                      title="用配置组里的最新账号重建同步对"
+                    >
+                      刷新账号
+                    </button>
+                  )}
+                  {(group.backends ?? []).some(b => getBackendTypeDef(b.type)?.accountFields?.length)
+                    && (group.backends ?? []).some(b => (b as any).credentialMode !== 'config') && (
+                    <button
+                      className="btn btn-sm btn-secondary"
+                      onClick={() => handleConvertMode(group.id, 'config')}
+                      disabled={busy || !!group.error}
+                    >
+                      全部转引用
+                    </button>
+                  )}
+                  {(group.backends ?? []).some(b => (b as any).credentialMode === 'config') && (
+                    <button
+                      className="btn btn-sm btn-secondary"
+                      onClick={() => handleConvertMode(group.id, 'inline')}
+                      disabled={busy || !!group.error}
+                    >
+                      全部转 inline
+                    </button>
+                  )}
                   <button
                     className="btn btn-sm btn-secondary"
                     onClick={() => setRename({ groupId: group.id, value: group.name ?? '' })}
@@ -417,6 +486,15 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
                         title={state?.error?.message ?? '未建立同步对'}
                       >
                         未连接
+                      </span>
+                    )}
+                    {stale[key] && (
+                      <span
+                        className="badge badge-danger"
+                        style={{ fontSize: 10, padding: '1px 6px' }}
+                        title={stale[key]}
+                      >
+                        账号已变更
                       </span>
                     )}
                     <button className="btn btn-sm btn-secondary" onClick={() => handleCopy(backend)} title="复制配置串">⧉</button>
