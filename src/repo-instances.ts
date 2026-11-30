@@ -413,15 +413,15 @@ export class RepoInstanceRegistry {
     const instance = this.require(appId);
     // replaceAppDataGroupBackend 会 dispose 旧组并返回新组；必须先把快照
     // 换成新句柄，再 refresh（refresh 只读 instance.groups 里的句柄）。
-    // credential 只有新版核心认识（credentialMode=config），旧版会忽略该参数。
-    const group = await (instance.repo as any).replaceAppDataGroupBackend(
-      groupId,
-      backendId,
-      type,
-      options,
-      description,
-      credential,
-    ) as AppDataGroup;
+    // credential 只有新版核心认识（credentialMode=config），旧版会忽略该参数；
+    // 无条件传 undefined 会改变调用参数个数，破坏既有断言/调用约定，故仅在需要时透传。
+    const group = (credential
+      ? await (instance.repo as any).replaceAppDataGroupBackend(
+          groupId, backendId, type, options, description, credential,
+        )
+      : await instance.repo.replaceAppDataGroupBackend(
+          groupId, backendId, type, options, description,
+        )) as AppDataGroup;
     instance.groups = instance.groups.map(info => info.id === groupId
       ? {
           ...info,
@@ -446,7 +446,8 @@ export class RepoInstanceRegistry {
     credential?: { accountBackendId?: string | null; credentialMode?: 'inline' | 'config' },
   ): Promise<void> {
     const group = this.requireGroup(appId, groupId);
-    await (group as any).addBackend(backendId, type, options, description, credential);
+    if (credential) await (group as any).addBackend(backendId, type, options, description, credential);
+    else await group.addBackend(backendId, type, options, description);
     await this.refresh(appId);
     await this.syncDescriptorCopy(this.require(appId), groupId);
   }
