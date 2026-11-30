@@ -20,6 +20,8 @@ interface BackendDraft {
   accountBackendId: string;
   /** 'config' = 连接时引用账号（不落盘）；'inline' = 复制账号字段。 */
   credentialMode: 'inline' | 'config';
+  /** 'ro' = 只读镜像（只拉取，不推送）。 */
+  accessMode: 'rw' | 'ro';
 }
 
 interface EditorState {
@@ -40,6 +42,7 @@ function emptyDraft(): BackendDraft {
     description: '',
     accountBackendId: '',
     credentialMode: 'inline',
+    accessMode: 'rw',
   };
 }
 
@@ -66,6 +69,7 @@ function draftFromDescriptor(b: AppDataBackendDescriptor): BackendDraft {
     description: b.description ?? '',
     accountBackendId: b.accountBackendId ?? '',
     credentialMode: ((b as any).credentialMode as 'inline' | 'config' | undefined) ?? 'inline',
+    accessMode: ((b as any).accessMode as 'rw' | 'ro' | undefined) ?? 'rw',
   };
 }
 
@@ -82,6 +86,7 @@ function draftFromString(str: string): BackendDraft | null {
     description: parsed.description ?? '',
     accountBackendId: parsed.accountBackendId ?? '',
     credentialMode: parsed.credentialMode ?? 'inline',
+    accessMode: parsed.accessMode ?? 'rw',
   };
 }
 
@@ -235,15 +240,25 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
     const { mode, groupId, backendId, draft } = editor;
     const options = mergeAccountOptions(draft, accountBackends);
     const description = draft.description || undefined;
-    const credential = draft.accountBackendId
-      ? {
-          accountBackendId: draft.accountBackendId,
-          credentialMode: draft.credentialMode,
-        }
-      : mode === 'edit'
-        // 编辑时清空账号选择 = 显式转回 inline（核心会删掉 accountBackendId）。
-        ? { accountBackendId: null, credentialMode: 'inline' as const }
-        : undefined;
+    let credential: {
+      accountBackendId?: string | null;
+      credentialMode?: 'inline' | 'config';
+      accessMode?: 'rw' | 'ro';
+    } | undefined;
+    if (draft.accountBackendId) {
+      credential = {
+        accountBackendId: draft.accountBackendId,
+        credentialMode: draft.credentialMode,
+      };
+    } else if (mode === 'edit') {
+      // 编辑时清空账号选择 = 显式转回 inline（核心会删掉 accountBackendId）。
+      credential = { accountBackendId: null, credentialMode: 'inline' };
+    }
+    if (draft.accessMode === 'ro') {
+      credential = { ...(credential ?? {}), accessMode: 'ro' };
+    } else if (mode === 'edit') {
+      credential = { ...(credential ?? {}), accessMode: 'rw' };
+    }
     const save = mode === 'add'
       ? () => addBackend(appId, groupId, draft.id.trim(), draft.type, options, description, credential)
       : () => replaceBackend(appId, groupId, backendId, draft.type, options, description, credential);
@@ -444,6 +459,7 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
                         options: { ...(def?.defaultOptions ?? {}) } as Record<string, string>,
                         accountBackendId: '',
                         credentialMode: 'inline',
+                        accessMode: 'rw',
                       },
                     } : prev);
                   }}
@@ -534,6 +550,25 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
                     {editor.draft.credentialMode === 'config'
                       ? '引用模式：本后端不写账号字段，连接时从配置同步组现取。'
                       : '复用模式：把账号字段复制进本后端（旧行为）。'}
+                  </p>
+                </div>
+              )}
+
+              {editor.draft.type === 'RemoteStorage' && (
+                <div className="form-group">
+                  <label className="form-label" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      type="checkbox"
+                      checked={editor.draft.accessMode === 'ro'}
+                      onChange={e => setEditor(prev => prev ? {
+                        ...prev,
+                        draft: { ...prev.draft, accessMode: e.target.checked ? 'ro' : 'rw' },
+                      } : prev)}
+                    />
+                    只读镜像（只拉取，不推送）
+                  </label>
+                  <p className="form-hint">
+                    远端必须已有本组 .meta/group.json；本地写入不上传，本地多出的文件不删除。
                   </p>
                 </div>
               )}

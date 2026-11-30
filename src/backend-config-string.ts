@@ -3,7 +3,7 @@ import { getBackendTypeDef } from './backend-types';
 
 /**
  * Serialize a backend descriptor into a one-line config string.
- * Format: type:id:key=value,key=value,desc=description[,accountBackendId=id][,credentialMode=config]
+ * Format: type:id:key=value,key=value,desc=description[,accountBackendId=id][,credentialMode=config][,accessMode=ro]
  * Example: GitHub:my-repo:owner=weijia,repo=zen-fs-config,branch=main
  *
  * Accepts both config-sync backends (BackendDescriptor) and data-sync-group
@@ -27,6 +27,8 @@ export function serializeBackend(b: BackendDescriptor | AppDataBackendDescriptor
   if (accountBackendId) parts.push(`accountBackendId=${accountBackendId}`);
   const credentialMode = (b as any).credentialMode as 'inline' | 'config' | undefined;
   if (accountBackendId && credentialMode === 'config') parts.push('credentialMode=config');
+  const accessMode = (b as any).accessMode as 'rw' | 'ro' | undefined;
+  if (accessMode === 'ro') parts.push('accessMode=ro');
   return parts.join(':');
 }
 
@@ -49,6 +51,7 @@ export function deserializeBackend(str: string): {
   description: string;
   accountBackendId?: string;
   credentialMode?: 'inline' | 'config';
+  accessMode?: 'rw' | 'ro';
 } | null {
   const trimmed = str.trim();
   if (!trimmed) return null;
@@ -77,6 +80,7 @@ export function deserializeBackend(str: string): {
   let description = '';
   let accountBackendId: string | undefined;
   let credentialMode: 'inline' | 'config' | undefined;
+  let accessMode: 'rw' | 'ro' | undefined;
   if (optionsStr) {
     for (const pair of optionsStr.split(',')) {
       const eq = pair.indexOf('=');
@@ -89,11 +93,13 @@ export function deserializeBackend(str: string): {
         accountBackendId = value;
       } else if (key === 'credentialMode') {
         credentialMode = value === 'config' ? 'config' : 'inline';
+      } else if (key === 'accessMode') {
+        accessMode = value === 'ro' ? 'ro' : 'rw';
       } else {
         options[key] = value;
       }
     }
   }
 
-  return { type, id, options, description, accountBackendId, credentialMode };
+  return { type, id, options, description, accountBackendId, credentialMode, accessMode };
 }

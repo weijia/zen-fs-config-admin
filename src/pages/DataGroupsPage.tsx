@@ -20,6 +20,8 @@ interface BackendDraft {
   accountBackendId: string;
   /** 'config' = 连接时现取账号（不落盘凭据）；'inline' = 把账号抄进本后端。 */
   credentialMode: 'inline' | 'config';
+  /** 'ro' = 只读镜像（只拉取，不推送）。仅 RemoteStorage 支持。 */
+  accessMode: 'rw' | 'ro';
 }
 
 function emptyDraft(index: number): BackendDraft {
@@ -32,6 +34,7 @@ function emptyDraft(index: number): BackendDraft {
     description: '',
     accountBackendId: '',
     credentialMode: 'inline',
+    accessMode: 'rw',
   };
 }
 
@@ -80,6 +83,7 @@ export default function DataGroupsPage() {
       description: parsed.description ?? '',
       accountBackendId: parsed.accountBackendId ?? '',
       credentialMode: parsed.credentialMode ?? 'inline',
+      accessMode: parsed.accessMode ?? 'rw',
     };
   };
 
@@ -191,6 +195,7 @@ export default function DataGroupsPage() {
     if (d.description) desc.description = d.description;
     if (d.accountBackendId) desc.accountBackendId = d.accountBackendId;
     if (d.accountBackendId && d.credentialMode === 'config') (desc as any).credentialMode = 'config';
+    if (d.accessMode === 'ro') (desc as any).accessMode = 'ro';
     return desc;
   };
 
@@ -381,6 +386,23 @@ export default function DataGroupsPage() {
           <label className="form-label">Description</label>
           <input className="form-input" value={draft.description} onChange={e => onChange({ description: e.target.value })} />
         </div>
+
+        {draft.type === 'RemoteStorage' && (
+          <div className="form-group">
+            <label className="form-label" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                type="checkbox"
+                checked={draft.accessMode === 'ro'}
+                onChange={e => onChange({ accessMode: e.target.checked ? 'ro' : 'rw' })}
+              />
+              Read-only mirror (pull only, never pushes)
+            </label>
+            <p className="form-hint">
+              The remote must already contain this group’s .meta/group.json; only a read-scoped
+              token works. Local writes are not uploaded and local-only files are not deleted.
+            </p>
+          </div>
+        )}
 
         {accountBackends.length > 0 && (
           <div className="form-group">
