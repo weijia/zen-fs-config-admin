@@ -18,6 +18,8 @@ interface BackendDraft {
   options: Record<string, string>;
   description: string;
   accountBackendId: string;
+  /** 'config' = 连接时引用账号（不落盘）；'inline' = 复制账号字段。 */
+  credentialMode: 'inline' | 'config';
 }
 
 interface EditorState {
@@ -37,6 +39,7 @@ function emptyDraft(): BackendDraft {
     options: { ...(def?.defaultOptions ?? {}) } as Record<string, string>,
     description: '',
     accountBackendId: '',
+    credentialMode: 'inline',
   };
 }
 
@@ -62,6 +65,7 @@ function draftFromDescriptor(b: AppDataBackendDescriptor): BackendDraft {
     options,
     description: b.description ?? '',
     accountBackendId: b.accountBackendId ?? '',
+    credentialMode: ((b as any).credentialMode as 'inline' | 'config' | undefined) ?? 'inline',
   };
 }
 
@@ -77,6 +81,7 @@ function draftFromString(str: string): BackendDraft | null {
     options,
     description: parsed.description ?? '',
     accountBackendId: parsed.accountBackendId ?? '',
+    credentialMode: parsed.credentialMode ?? 'inline',
   };
 }
 
@@ -87,6 +92,11 @@ function mergeAccountOptions(
 ): Record<string, unknown> {
   const options: Record<string, unknown> = { ...draft.options };
   if (!draft.accountBackendId) return options;
+  if (draft.credentialMode === 'config') {
+    // 引用模式：只带位置字段，账号由核心在连接时现取。
+    for (const field of getBackendTypeDef(draft.type)?.accountFields ?? []) delete options[field];
+    return options;
+  }
   const source = accountBackends.find(b => b.id === draft.accountBackendId);
   if (!source) return options;
   const fields = getBackendTypeDef(draft.type)?.accountFields ?? [];
@@ -225,9 +235,18 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
     const { mode, groupId, backendId, draft } = editor;
     const options = mergeAccountOptions(draft, accountBackends);
     const description = draft.description || undefined;
+    const credential = draft.accountBackendId
+      ? {
+          accountBackendId: draft.accountBackendId,
+          credentialMode: draft.credentialMode,
+        }
+      : mode === 'edit'
+        // 编辑时清空账号选择 = 显式转回 inline（核心会删掉 accountBackendId）。
+        ? { accountBackendId: null, credentialMode: 'inline' as const }
+        : undefined;
     const save = mode === 'add'
-      ? () => addBackend(appId, groupId, draft.id.trim(), draft.type, options, description)
-      : () => replaceBackend(appId, groupId, backendId, draft.type, options, description);
+      ? () => addBackend(appId, groupId, draft.id.trim(), draft.type, options, description, credential)
+      : () => replaceBackend(appId, groupId, backendId, draft.type, options, description, credential);
     if (mode === 'add' && !draft.id.trim()) {
       notify('Backend ID 不能为空');
       return;
@@ -372,7 +391,9 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
                     <span style={{ fontFamily: 'var(--font-mono)' }}>{backend.id}</span>
                     <span style={{ color: 'var(--text-secondary)' }}>{def?.icon ?? '?'} {def?.label ?? backend.type}</span>
                     {backend.accountBackendId && (
-                      <span className="badge" style={{ fontSize: 10, padding: '1px 6px' }}>账号复用：{backend.accountBackendId}</span>
+                      <span className="badge" style={{ fontSize: 10, padding: '1px 6px' }}>
+                        {(backend as any).credentialMode === 'config' ? '账号引用' : '账号复用'}：{backend.accountBackendId}
+                      </span>
                     )}
                     {!state?.pairId && (
                       <span
@@ -421,6 +442,8 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
                         type,
                         id: prev.mode === 'edit' ? prev.backendId : `${type.toLowerCase()}-${Date.now().toString(36)}`,
                         options: { ...(def?.defaultOptions ?? {}) } as Record<string, string>,
+                        accountBackendId: '',
+                        credentialMode: 'inline',
                       },
                     } : prev);
                   }}
@@ -441,7 +464,10 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                {getBackendTypeDef(editor.draft.type)?.fields.map(field => (
+                {getBackendTypeDef(editor.draft.type)?.fields
+                  .filter(field => editor.draft.credentialMode !== 'config'
+                    || !(getBackendTypeDef(editor.draft.type)?.accountFields ?? []).includes(field.key))
+                  .map(field => (
                   <div key={field.key} className="form-group" style={{ margin: 0 }}>
                     <label className="form-label">
                       {field.label} {field.required && <span style={{ color: 'var(--danger)' }}>*</span>}
@@ -475,15 +501,40 @@ export default function AppInstanceManager({ appId, onClose }: { appId: string; 
 
               {accountBackends.length > 0 && (
                 <div className="form-group">
-                  <label className="form-label">复用配置同步后端的账号字段（可选）</label>
+                  <label className="form-label">配置同步后端的账号（可选）</label>
                   <select
                     className="form-input"
                     value={editor.draft.accountBackendId}
-                    onChange={e => setEditor(prev => prev ? { ...prev, draft: { ...prev.draft, accountBackendId: e.target.value } } : prev)}
+                    onChange={e => setEditor(prev => prev ? {
+                      ...prev,
+                      draft: {
+                        ...prev.draft,
+                        accountBackendId: e.target.value,
+                        credentialMode: e.target.value ? prev.draft.credentialMode : 'inline',
+                      },
+                    } : prev)}
                   >
                     <option value="">— 无 —</option>
                     {accountBackends.map(b => <option key={b.id} value={b.id}>{b.id} ({b.type})</option>)}
                   </select>
+                  {editor.draft.accountBackendId && (
+                    <label className="form-hint" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6 }}>
+                      <input
+                        type="checkbox"
+                        checked={editor.draft.credentialMode === 'config'}
+                        onChange={e => setEditor(prev => prev ? {
+                          ...prev,
+                          draft: { ...prev.draft, credentialMode: e.target.checked ? 'config' : 'inline' },
+                        } : prev)}
+                      />
+                      连接时引用账号（不保存凭据）
+                    </label>
+                  )}
+                  <p className="form-hint">
+                    {editor.draft.credentialMode === 'config'
+                      ? '引用模式：本后端不写账号字段，连接时从配置同步组现取。'
+                      : '复用模式：把账号字段复制进本后端（旧行为）。'}
+                  </p>
                 </div>
               )}
 

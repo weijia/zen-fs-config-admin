@@ -3,13 +3,14 @@ import { getBackendTypeDef } from './backend-types';
 
 /**
  * Serialize a backend descriptor into a one-line config string.
- * Format: type:id:key=value,key=value,desc=description[,accountBackendId=id]
+ * Format: type:id:key=value,key=value,desc=description[,accountBackendId=id][,credentialMode=config]
  * Example: GitHub:my-repo:owner=weijia,repo=zen-fs-config,branch=main
  *
  * Accepts both config-sync backends (BackendDescriptor) and data-sync-group
  * backends (AppDataBackendDescriptor). For the latter, the optional
- * `accountBackendId` field is written as a reserved segment (it tells the
- * data group to reuse a config-sync backend's account credentials).
+ * `accountBackendId` / `credentialMode` fields are written as reserved
+ * segments (they tell the data group to reuse a config-sync backend's account
+ * credentials; `credentialMode=config` means "reference, don't persist").
  *
  * `createdAt` (data-group internal dedup timestamp) is intentionally NOT
  * serialized — callers reset it to Date.now() on import.
@@ -24,6 +25,8 @@ export function serializeBackend(b: BackendDescriptor | AppDataBackendDescriptor
   if (b.description) parts.push(`desc=${b.description}`);
   const accountBackendId = (b as AppDataBackendDescriptor).accountBackendId;
   if (accountBackendId) parts.push(`accountBackendId=${accountBackendId}`);
+  const credentialMode = (b as any).credentialMode as 'inline' | 'config' | undefined;
+  if (accountBackendId && credentialMode === 'config') parts.push('credentialMode=config');
   return parts.join(':');
 }
 
@@ -37,6 +40,7 @@ export function serializeBackend(b: BackendDescriptor | AppDataBackendDescriptor
  * - options are optional, defaults are merged in
  * - `desc` is the reserved key for description
  * - `accountBackendId` is the reserved key for data-sync-group account reuse
+ * - `credentialMode=config` marks it as a live reference (no credentials persisted)
  */
 export function deserializeBackend(str: string): {
   type: string;
@@ -44,6 +48,7 @@ export function deserializeBackend(str: string): {
   options: Record<string, string>;
   description: string;
   accountBackendId?: string;
+  credentialMode?: 'inline' | 'config';
 } | null {
   const trimmed = str.trim();
   if (!trimmed) return null;
@@ -71,6 +76,7 @@ export function deserializeBackend(str: string): {
   const options: Record<string, string> = { ...def.defaultOptions };
   let description = '';
   let accountBackendId: string | undefined;
+  let credentialMode: 'inline' | 'config' | undefined;
   if (optionsStr) {
     for (const pair of optionsStr.split(',')) {
       const eq = pair.indexOf('=');
@@ -81,11 +87,13 @@ export function deserializeBackend(str: string): {
         description = value;
       } else if (key === 'accountBackendId') {
         accountBackendId = value;
+      } else if (key === 'credentialMode') {
+        credentialMode = value === 'config' ? 'config' : 'inline';
       } else {
         options[key] = value;
       }
     }
   }
 
-  return { type, id, options, description, accountBackendId };
+  return { type, id, options, description, accountBackendId, credentialMode };
 }

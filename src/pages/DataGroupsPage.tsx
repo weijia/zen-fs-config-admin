@@ -18,6 +18,8 @@ interface BackendDraft {
   options: Record<string, string>;
   description: string;
   accountBackendId: string;
+  /** 'config' = 连接时现取账号（不落盘凭据）；'inline' = 把账号抄进本后端。 */
+  credentialMode: 'inline' | 'config';
 }
 
 function emptyDraft(index: number): BackendDraft {
@@ -29,6 +31,7 @@ function emptyDraft(index: number): BackendDraft {
     options: { ...(def?.defaultOptions ?? {}) } as Record<string, string>,
     description: '',
     accountBackendId: '',
+    credentialMode: 'inline',
   };
 }
 
@@ -76,6 +79,7 @@ export default function DataGroupsPage() {
       options,
       description: parsed.description ?? '',
       accountBackendId: parsed.accountBackendId ?? '',
+      credentialMode: parsed.credentialMode ?? 'inline',
     };
   };
 
@@ -173,6 +177,11 @@ export default function DataGroupsPage() {
 
   const toDescriptor = (d: BackendDraft): AppDataBackendDescriptor => {
     const options: Record<string, unknown> = { ...d.options };
+    // 引用模式：账号字段一律不落盘（核心也会再剥离一次，这里提前对齐，
+    // 让旧版核心也不会把凭据写进 .meta/backends）。
+    if (d.accountBackendId && d.credentialMode === 'config') {
+      for (const field of getBackendTypeDef(d.type)?.accountFields ?? []) delete options[field];
+    }
     const desc: AppDataBackendDescriptor = {
       id: d.id,
       type: d.type,
@@ -181,6 +190,7 @@ export default function DataGroupsPage() {
     };
     if (d.description) desc.description = d.description;
     if (d.accountBackendId) desc.accountBackendId = d.accountBackendId;
+    if (d.accountBackendId && d.credentialMode === 'config') (desc as any).credentialMode = 'config';
     return desc;
   };
 
@@ -337,7 +347,13 @@ export default function DataGroupsPage() {
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          {def?.fields.map(field => (
+          {(def?.fields ?? [])
+            .filter(field => !(
+              draft.accountBackendId
+              && draft.credentialMode === 'config'
+              && (def?.accountFields ?? []).includes(field.key)
+            ))
+            .map(field => (
             <div key={`${keyPrefix}-${field.key}`} className="form-group" style={{ margin: 0 }}>
               <label className="form-label">{field.label} {field.required && <span style={{ color: 'var(--danger)' }}>*</span>}</label>
               {field.type === 'select' ? (
@@ -372,14 +388,28 @@ export default function DataGroupsPage() {
             <select
               className="form-input"
               value={draft.accountBackendId}
-              onChange={e => onChange({ accountBackendId: e.target.value })}
+              onChange={e => onChange({
+                accountBackendId: e.target.value,
+                credentialMode: e.target.value ? draft.credentialMode : 'inline',
+              })}
             >
               <option value="">— none —</option>
               {accountBackends.map(b => <option key={b.id} value={b.id}>{b.id} ({b.type})</option>)}
             </select>
+            {draft.accountBackendId && (
+              <label className="form-label" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={draft.credentialMode === 'config'}
+                  onChange={e => onChange({ credentialMode: e.target.checked ? 'config' : 'inline' })}
+                />
+                Reference at connect time (no credentials saved)
+              </label>
+            )}
             <p className="form-hint">
-              Copies this backend type&apos;s account fields (token / owner / …) from the selected
-              config-sync backend, so you only fill in the storage-location fields.
+              {draft.accountBackendId && draft.credentialMode === 'config'
+                ? 'This backend persists storage-location fields only; token / owner / … are read from the selected config-sync backend every time it connects.'
+                : 'Copies this backend type’s account fields (token / owner / …) from the selected config-sync backend, so you only fill in the storage-location fields.'}
             </p>
           </div>
         )}

@@ -88,6 +88,7 @@ interface RepoInstancesContextValue {
     type: string,
     options: Record<string, unknown>,
     description?: string,
+    credential?: { accountBackendId?: string | null; credentialMode?: 'inline' | 'config' },
   ) => Promise<void>;
   addBackend: (
     appId: string,
@@ -96,7 +97,9 @@ interface RepoInstancesContextValue {
     type: string,
     options: Record<string, unknown>,
     description?: string,
+    credential?: { accountBackendId?: string | null; credentialMode?: 'inline' | 'config' },
   ) => Promise<void>;
+
   removeBackend: (appId: string, groupId: string, backendId: string) => Promise<void>;
   removeGroup: (appId: string, groupId: string) => Promise<void>;
   flushInstance: (appId: string) => Promise<void>;
@@ -271,8 +274,9 @@ export function RepoInstancesProvider({ children }: { children: ReactNode }) {
     type: string,
     options: Record<string, unknown>,
     description?: string,
+    credential?: { accountBackendId?: string | null; credentialMode?: 'inline' | 'config' },
   ) => runGroupOp(appId, () =>
-    registry.replaceBackend(appId, groupId, backendId, type, options, description)), [registry, runGroupOp]);
+    registry.replaceBackend(appId, groupId, backendId, type, options, description, credential)), [registry, runGroupOp]);
 
   const addBackend = useCallback((
     appId: string,
@@ -281,8 +285,9 @@ export function RepoInstancesProvider({ children }: { children: ReactNode }) {
     type: string,
     options: Record<string, unknown>,
     description?: string,
+    credential?: { accountBackendId?: string | null; credentialMode?: 'inline' | 'config' },
   ) => runGroupOp(appId, () =>
-    registry.addBackend(appId, groupId, backendId, type, options, description)), [registry, runGroupOp]);
+    registry.addBackend(appId, groupId, backendId, type, options, description, credential)), [registry, runGroupOp]);
 
   const removeBackend = useCallback((appId: string, groupId: string, backendId: string) =>
     runGroupOp(appId, () => registry.removeBackend(appId, groupId, backendId)), [registry, runGroupOp]);

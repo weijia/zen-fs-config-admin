@@ -12,7 +12,7 @@
  *   · 释放必须先 flush，再断开，避免未落盘改动丢失；
  *   · 组管理写操作一律走该实例的 repo / group API，不直接写 fs。
  */
-import type { IConfigRepo } from 'zen-fs-config';
+import type { AppDataGroup, IConfigRepo } from 'zen-fs-config';
 import {
   activateDataGroup,
   activateDataGroups,
@@ -408,11 +408,20 @@ export class RepoInstanceRegistry {
     type: string,
     options: Record<string, unknown>,
     description?: string,
+    credential?: { accountBackendId?: string | null; credentialMode?: 'inline' | 'config' },
   ): Promise<void> {
     const instance = this.require(appId);
     // replaceAppDataGroupBackend 会 dispose 旧组并返回新组；必须先把快照
     // 换成新句柄，再 refresh（refresh 只读 instance.groups 里的句柄）。
-    const group = await instance.repo.replaceAppDataGroupBackend(groupId, backendId, type, options, description);
+    // credential 只有新版核心认识（credentialMode=config），旧版会忽略该参数。
+    const group = await (instance.repo as any).replaceAppDataGroupBackend(
+      groupId,
+      backendId,
+      type,
+      options,
+      description,
+      credential,
+    ) as AppDataGroup;
     instance.groups = instance.groups.map(info => info.id === groupId
       ? {
           ...info,
@@ -434,9 +443,10 @@ export class RepoInstanceRegistry {
     type: string,
     options: Record<string, unknown>,
     description?: string,
+    credential?: { accountBackendId?: string | null; credentialMode?: 'inline' | 'config' },
   ): Promise<void> {
     const group = this.requireGroup(appId, groupId);
-    await group.addBackend(backendId, type, options, description);
+    await (group as any).addBackend(backendId, type, options, description, credential);
     await this.refresh(appId);
     await this.syncDescriptorCopy(this.require(appId), groupId);
   }
