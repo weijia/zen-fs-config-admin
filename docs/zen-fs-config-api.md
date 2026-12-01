@@ -348,6 +348,16 @@ interface BackendParamDef {
 
 ### 注册示例
 
+> **动手抄之前先看这条**：Gitee / GitHub / RemoteStorage / WebDAV 这四个云后端**库已经内置注册**，元数据（`fields` / `identityFields` / `accountFields`）也由库提供。宿主自己再注册一份，等于复制第二份 schema，迟早和库内置的版本漂移（字段少一个 `baseUrl`、`identityFields` 少几个维度，都会导致去重和账号合并判断不一致）。
+>
+> 打包环境（Vite / Rollup / webpack）里唯一必须做的一步，是在应用入口引入库给的子路径入口——它内部就是一句字面量 `import('zen-fs-gitee')`：
+>
+> ```js
+> import 'zen-fs-config/backends/gitee'
+> ```
+>
+> 下面的手写注册示例只适用于**确实要自定义工厂**的场景（例如自己实现 `shouldSync`、加 `disableAsyncCache`）。这种情况下也请：字面量写 `import()`（变量形式打包器解析不了）、并尽量复用库导出的 `GITEE_BACKEND_METADATA` 而不是重抄字段。
+
 ```typescript
 import { registerBackend, wrapZenFSFileSystem } from 'zen-fs-config';
 
