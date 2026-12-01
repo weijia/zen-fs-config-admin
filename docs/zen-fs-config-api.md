@@ -354,7 +354,12 @@ interface BackendParamDef {
 >
 > ```js
 > import 'zen-fs-config/backends/gitee'
+> import 'zen-fs-config/backends/github'
+> import 'zen-fs-config/backends/webdav'
+> import 'zen-fs-config/backends/remotestorage'
 > ```
+>
+> 如果宿主让用户在界面上选后端类型，**四条都要引**。注册表里只有引过的后端，少引一个（比如只引 gitee + webdav）会在用户切到 RemoteStorage 时报 `Backend package "zen-fs-remotestoragejs" is not available`——这条错和“包没装”长得一样，很容易查错方向；而入口本身几乎零成本，后端包仍是独立的懒加载 chunk。
 >
 > 下面的手写注册示例只适用于**确实要自定义工厂**的场景（例如自己实现 `shouldSync`、加 `disableAsyncCache`）。这种情况下也请：字面量写 `import()`（变量形式打包器解析不了）、并尽量复用库导出的 `GITEE_BACKEND_METADATA` 而不是重抄字段。
 
