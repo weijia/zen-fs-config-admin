@@ -76,6 +76,9 @@ async function createRepo(): Promise<IConfigRepo> {
   return createConfigRepo(APP_ID, {
     nodeId,
     cache: { storeType: 'IdbCacheStore', ttlMs: CACHE_TTL_MS },
+    // path-keyed 本地库（`zen-fs-config-config-admin__path`），没有 inode 表。
+    // 老库原地不动、也不再被打开 —— 当这台设备从没缓存过，接上远端后全量拉。
+    localLayout: 'path',
   });
 }
 
