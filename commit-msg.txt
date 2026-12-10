@@ -1,9 +1,13 @@
-fix(refresh): 刷新落到托管 404 JSON —— 入口改回 /index.html + SW 导航兜底
+fix(refresh): 「立即更新」不再伪造 _u 参数，改用原样 reload
 
-MaoziYun 3.18.0 把「根路径 + 查询串」当文件名解析，/?_u=xxx 直接回
-{"code":"not_found","message":"File with such name does not exist.","status":404}，
-而 /index.html?x=1、/dashboard?x=1 都正常。三条修法：
-1) main.tsx 启动时把 /?query 改写成 /index.html?query（replaceState），地址栏从此可刷新；
-2) SW 增加 NavigationRoute 兜底到预缓存的 index.html，未装 SW 或断网也不白屏；
-3) 陈旧资源自愈脚本原来把 ?__r= 拼在根路径后（同样命中 404），改为先落到 /index.html
-   再拼时间戳，并把时间戳放在 hash 之前。
+对齐 my-skills/pwa-update-toast 的结论：往地址栏塞 `?_u=<ts>` 防缓存参数，会被
+带签名/按路径分发的静态托管当成文件名去取，整页变成一页 404 JSON：
+{"code":"not_found","message":"File with such name does not exist.","status":404}
+线上地址栏里的 `?_u=mxh3b5yz` 就是 update-check.ts 里 reloadWithBuster() 留下的。
+
+- update-check.ts：reloadWithBuster() → reloadApp()，只有 location.reload()；
+  绕缓存靠版本清单通道的 fetch(cache:'no-store')，清缓存靠注销 SW + 清 Cache Storage。
+- 新增 reload.test.ts：断言只重载一次，且源码里不再出现 searchParams.set('_u')。
+- 顺带补两处兜底：入口 `/?query` 规范化到 /index.html?query（main.tsx）；
+  SW 增加 NavigationRoute 回落到预缓存的 index.html（老地址、断网也不白屏）；
+  陈旧资源自愈脚本把时间戳拼在 /index.html 之后而不是根路径之后。

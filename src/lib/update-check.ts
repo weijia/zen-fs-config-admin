@@ -271,15 +271,20 @@ export async function checkForUpdate(options?: {
   }
 }
 
-function reloadWithBuster() {
-  if (typeof location === 'undefined') return
-  try {
-    const url = new URL(location.href)
-    url.searchParams.set('_u', Date.now().toString(36))
-    location.replace(url.toString())
-  } catch {
-    location.reload()
-  }
+/**
+ * 重载页面。
+ *
+ * 不要往地址栏伪造防缓存参数（`?_u=<ts>` / `?t=<ts>`）：在带签名或按路径分发的
+ * 静态托管上（MaoziYun 等），平台不认这些查询串，会把整个 `/?_u=xxxx` 当成一个
+ * 不存在的文件去取，直接回它自家格式的错误体，用户看到的是一页 JSON：
+ *   {"code":"not_found","message":"File with such name does not exist.","status":404}
+ *
+ * 绕缓存只靠 `fetch(..., { cache: 'no-store' })`（版本清单通道）和这次
+ * `location.reload()`；真要清缓存就注销 SW + 清 Cache Storage，别动地址栏。
+ * 依据：my-skills/pwa-update-toast「防缓存参数会把页面刷成 404」。
+ */
+export function reloadApp(reload: () => void = () => location.reload()): void {
+  reload()
 }
 
 function waitForControllerChange(timeoutMs = 3000): Promise<void> {
@@ -297,8 +302,8 @@ function waitForControllerChange(timeoutMs = 3000): Promise<void> {
 
 /**
  * 应用更新：
- *  - 有 waiting Worker → 发 SKIP_WAITING，等 controllerchange 后带防缓存参数重载；
- *  - 没有（SW 异常 / 未注册）→ 注销 SW、清空 Cache Storage，再带防缓存参数重载。
+ *  - 有 waiting Worker → 发 SKIP_WAITING，等 controllerchange 后原样重载；
+ *  - 没有（SW 异常 / 未注册）→ 注销 SW、清空 Cache Storage，再原样重载。
  */
 export async function applyUpdate(rootUrl?: string): Promise<void> {
   const container = getServiceWorkerContainer()
@@ -315,7 +320,7 @@ export async function applyUpdate(rootUrl?: string): Promise<void> {
     if (reg?.waiting) {
       reg.waiting.postMessage({ type: 'SKIP_WAITING' })
       await waitForControllerChange()
-      reloadWithBuster()
+      reloadApp()
       return
     }
 
@@ -336,11 +341,11 @@ export async function applyUpdate(rootUrl?: string): Promise<void> {
     /* 缓存不可用时忽略 */
   }
 
-  reloadWithBuster()
+  reloadApp()
 }
 
 /**
- * 强制更新：不比对版本，直接注销全部 SW、清空所有 Cache Storage，然后带防缓存参数重载。
+ * 强制更新：不比对版本，直接注销全部 SW、清空所有 Cache Storage，然后原样重载。
  * 适用于「页面显示旧内容 / 更新提示消失 / SW 状态可疑」的兜底场景。
  */
 export async function forceUpdate(): Promise<void> {
@@ -363,5 +368,5 @@ export async function forceUpdate(): Promise<void> {
     /* 忽略 */
   }
 
-  reloadWithBuster()
+  reloadApp()
 }
