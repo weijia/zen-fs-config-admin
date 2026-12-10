@@ -4,6 +4,7 @@ import './patch-stat-cache.ts'
 import App from './App.tsx'
 import { version, buildTime, deps } from './version.json'
 import { registerServiceWorker } from './lib/sw-register'
+import { canonicalEntryUrl } from './lib/entry-url'
 import { createLogger } from '@richard432/localstorage-logger';
 
 const log = createLogger('admin:main');
@@ -33,6 +34,17 @@ Object.entries(deps).forEach(([name, ver]) => {
 });
 log.log('To enable RemoteStorage debug logging, run:');
 log.log('  window.__RS_DEBUG = true');
+
+// 托管平台把「根路径 + 查询串」（`/?_u=xxx`）当文件名去取，刷新直接回 404 JSON。
+// 先载入时平台用的是 `/index.html?_u=xxx`，地址栏却停在 `/?_u=xxx`，所以这里把
+// 入口改回真实文件路径，刷新才不会掉进那个 404。
+(function canonicalizeEntry() {
+  const { pathname, search, hash } = window.location;
+  const next = canonicalEntryUrl(pathname, search, hash);
+  if (next !== `${pathname}${search}${hash}`) {
+    window.history.replaceState(null, '', next);
+  }
+})();
 
 // 路由已改为 hash 模式（`/#/files`）：静态服务器把 `/dashboard` 当成子目录
 // 下的文件去取，既会 404 也会在日志里刷出不存在的路径。这里把老的 path 链接

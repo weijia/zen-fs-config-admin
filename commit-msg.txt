@@ -1,0 +1,9 @@
+fix(refresh): 刷新落到托管 404 JSON —— 入口改回 /index.html + SW 导航兜底
+
+MaoziYun 3.18.0 把「根路径 + 查询串」当文件名解析，/?_u=xxx 直接回
+{"code":"not_found","message":"File with such name does not exist.","status":404}，
+而 /index.html?x=1、/dashboard?x=1 都正常。三条修法：
+1) main.tsx 启动时把 /?query 改写成 /index.html?query（replaceState），地址栏从此可刷新；
+2) SW 增加 NavigationRoute 兜底到预缓存的 index.html，未装 SW 或断网也不白屏；
+3) 陈旧资源自愈脚本原来把 ?__r= 拼在根路径后（同样命中 404），改为先落到 /index.html
+   再拼时间戳，并把时间戳放在 hash 之前。

@@ -45,10 +45,14 @@ const STALE_ASSET_RELOAD_SCRIPT = `<script>
       kn = (parseInt(sessionStorage.getItem(K) || '0', 10) || 0) + 1;
       if (kn > 2) return;
       sessionStorage.setItem(K, String(kn));
-      var u = location.href.replace(/([?&])__r=\\d+/, '');
-      location.replace(u + (u.indexOf('?') < 0 ? '?' : '&') + '__r=' + Date.now());
+      // 必须是真实文件路径：MaoziYun 对「根路径 + 查询串」直接回 404 JSON，
+      // 所以根路径一律先落到 /index.html，再加时间戳，最后拼回 hash。
+      var p = location.pathname;
+      if (p === '' || p === '/') p = '/index.html';
+      var q = location.search.replace(/([?&])__r=\\d+/, '');
+      if (q === '?') q = '';
+      location.replace(p + (q ? q + '&' : '?') + '__r=' + Date.now() + location.hash);
     } catch (e) { /* ignore */ }
-  }
   window.addEventListener('error', function (e) {
     var t = e && e.target;
     if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) bust();
