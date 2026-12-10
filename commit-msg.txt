@@ -1,13 +1,7 @@
-fix(refresh): 「立即更新」不再伪造 _u 参数，改用原样 reload
+fix(index): 补回自愈脚本缺失的右花括号，构建期加语法自检
 
-对齐 my-skills/pwa-update-toast 的结论：往地址栏塞 `?_u=<ts>` 防缓存参数，会被
-带签名/按路径分发的静态托管当成文件名去取，整页变成一页 404 JSON：
-{"code":"not_found","message":"File with such name does not exist.","status":404}
-线上地址栏里的 `?_u=mxh3b5yz` 就是 update-check.ts 里 reloadWithBuster() 留下的。
-
-- update-check.ts：reloadWithBuster() → reloadApp()，只有 location.reload()；
-  绕缓存靠版本清单通道的 fetch(cache:'no-store')，清缓存靠注销 SW + 清 Cache Storage。
-- 新增 reload.test.ts：断言只重载一次，且源码里不再出现 searchParams.set('_u')。
-- 顺带补两处兜底：入口 `/?query` 规范化到 /index.html?query（main.tsx）；
-  SW 增加 NavigationRoute 回落到预缓存的 index.html（老地址、断网也不白屏）；
-  陈旧资源自愈脚本把时间戳拼在 /index.html 之后而不是根路径之后。
+上一版引入的 SyntaxError 让整段内联兜底脚本静默失效（控制台只报
+`(index):29 Uncaught SyntaxError: Unexpected token ')'`），资源 404 时不再触发重载。
+- 补回 function bust() 的闭合 `}`；
+- transformIndexHtml 里用 new Function 对新脚本做一次语法自检，坏掉就构建失败，
+  不再把"自愈不生效"这种问题带到线上靠猜。

@@ -53,6 +53,7 @@ const STALE_ASSET_RELOAD_SCRIPT = `<script>
       if (q === '?') q = '';
       location.replace(p + (q ? q + '&' : '?') + '__r=' + Date.now() + location.hash);
     } catch (e) { /* ignore */ }
+  }
   window.addEventListener('error', function (e) {
     var t = e && e.target;
     if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) bust();
@@ -67,6 +68,14 @@ const staleAssetReload = {
     // 事件可能已经触发、监听器还没装上。
     const idx = html.indexOf('<script type="module"')
     if (idx < 0) return html
+    // 这段是纯字符串拼接的内联脚本，少一个括号浏览器只会安静地 SyntaxError、
+    // 整段兜底静默失效（容易被当成"自愈不生效"去查网络）。构建期先自检语法。
+    try {
+      // eslint-disable-next-line no-new-func
+      new Function(STALE_ASSET_RELOAD_SCRIPT.replace(/^<script>/, '').replace(/<\/script>$/, ''))
+    } catch (err) {
+      throw new Error(`stale-asset-auto-reload 内联脚本语法错误：${String(err)}`)
+    }
     return html.slice(0, idx) + `${STALE_ASSET_RELOAD_SCRIPT}\n  ` + html.slice(idx)
   },
 }
