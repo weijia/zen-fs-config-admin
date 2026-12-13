@@ -72,6 +72,17 @@ describe('backend-scope', () => {
     ).toBe('失败：Gitee API 400: 文件新建失败');
   });
 
+  it('本机暂停优先于连接状态：不显示成失败或未处理', () => {
+    // 暂停是「停着」不是「坏了」：哪怕库那边还挂着旧错误，也该显示已暂停。
+    expect(backendConnectionText({
+      connection: 'failed',
+      errorMessage: 'network down',
+      paused: true,
+    })).toBe('已暂停（本机）');
+    expect(backendConnectionText({ connection: 'pending', paused: true })).toBe('已暂停（本机）');
+    expect(backendConnectionText({ connection: 'pending' })).toBe('未处理');
+  });
+
   it('数据组作用域标注 .meta/backends 权威来源且可编辑', () => {
     const scope = describeBackendScope({ kind: 'data', appId: 'weijia432', groupId: 'dir-struct-gen' });
     expect(scope.title).toContain('weijia432');

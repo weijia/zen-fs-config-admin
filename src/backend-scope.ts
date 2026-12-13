@@ -76,8 +76,10 @@ export function describeBackendConnection(
 
 /** 连接状态的展示文案；失败/跳过时带上完整原因原文。 */
 export function backendConnectionText(
-  row: Pick<DeclaredBackendRow, 'connection' | 'errorMessage' | 'skipReason'>,
+  row: Pick<DeclaredBackendRow, 'connection' | 'errorMessage' | 'skipReason' | 'paused'>,
 ): string {
+  // 暂停优先于一切：它没在同步，但也没坏，不能显示成「失败」或「未处理」。
+  if (row.paused) return '已暂停（本机）';
   if (row.skipReason) return `已跳过：${row.skipReason}`;
   switch (row.connection) {
     case 'connected':

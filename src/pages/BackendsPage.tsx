@@ -21,17 +21,19 @@ import { createLogger } from '@richard432/localstorage-logger';
 
 const log = createLogger('admin:backends');
 
-function ConnectionBadge({ row }: { row: Pick<DeclaredBackendRow, 'connection' | 'errorMessage' | 'skipReason' | 'conflict'> }) {
-  const color = row.skipReason
+function ConnectionBadge({ row }: { row: Pick<DeclaredBackendRow, 'connection' | 'errorMessage' | 'skipReason' | 'conflict' | 'paused'> }) {
+  const color = row.paused
     ? 'var(--warning, #b8860b)'
-    : row.connection === 'connected'
-      ? 'var(--success)'
-      : row.connection === 'failed'
-        ? 'var(--danger)'
-        : 'var(--text-muted)';
+    : row.skipReason
+      ? 'var(--warning, #b8860b)'
+      : row.connection === 'connected'
+        ? 'var(--success)'
+        : row.connection === 'failed'
+          ? 'var(--danger)'
+          : 'var(--text-muted)';
   return (
     <div>
-      <span title={row.skipReason ?? row.errorMessage} style={{ fontSize: 12, color }}>
+      <span title={row.paused ? '本机暂停：不参与同步，也不写描述符（其它设备不受影响）' : (row.skipReason ?? row.errorMessage)} style={{ fontSize: 12, color }}>
         {backendConnectionText(row)}
       </span>
       {row.conflict && (
@@ -156,6 +158,63 @@ export default function BackendsPage() {
     setTimeout(() => setMessage(''), 2000);
     await loadBackends();
     await reconnect();
+  };
+
+  /**
+   * 暂停 / 恢复配置同步组里某个后端在**本机**的同步。
+   *
+   * 与旧的 `enabled` 字段不同：暂停只写 `.meta/local/paused-backends.json`
+   * （本地事实），不会跟着同步到别的设备，也不改 `.meta/backends/{id}.json`。
+   * 旧版库没有这个能力时才退回 `enabled` 开关，并明确告诉用户差别。
+   */
+  const handleTogglePausedConfig = async (b: BackendDescriptor) => {
+    if (!repo || b.id === primaryBackendId) return;
+    const next = !(b as any).paused;
+    const handle = repo as unknown as {
+      setBackendPaused?: (id: string, paused: boolean) => Promise<void>;
+    };
+    if (typeof handle.setBackendPaused !== 'function') {
+      await handleToggleEnabled(b);
+      setMessage('当前库版本不支持本机暂停，已退回旧版 enabled 开关（该开关会同步到其它设备）');
+      setTimeout(() => setMessage(''), 6000);
+      return;
+    }
+    try {
+      await handle.setBackendPaused(b.id, next);
+      setMessage(`${b.id} ${next ? '已暂停（本机）' : '已恢复，正在对账'}`);
+      setTimeout(() => setMessage(''), 3000);
+      await loadBackends();
+    } catch (err: any) {
+      setMessage(`Failed to ${next ? 'pause' : 'resume'}: ${err?.message ?? err}`);
+      setTimeout(() => setMessage(''), 6000);
+    }
+  };
+
+  /** 数据组作用域：暂停 / 恢复某个后端在本机的同步。 */
+  const handleTogglePausedData = async (row: DeclaredBackendRow) => {
+    if (!targetHandle) {
+      setMessage('该数据组尚未激活，无法修改后端（请先切换并打开该组）');
+      setTimeout(() => setMessage(''), 5000);
+      return;
+    }
+    const next = !row.paused;
+    const handle = targetHandle as unknown as {
+      setBackendPaused?: (id: string, paused: boolean) => Promise<void>;
+    };
+    if (typeof handle.setBackendPaused !== 'function') {
+      setMessage('当前库版本不支持本机暂停，请升级 zen-fs-config');
+      setTimeout(() => setMessage(''), 6000);
+      return;
+    }
+    try {
+      await handle.setBackendPaused(row.id, next);
+      setMessage(`${row.id} ${next ? '已暂停（本机）' : '已恢复，正在对账'}`);
+      setTimeout(() => setMessage(''), 3000);
+      await refreshScope();
+    } catch (err: any) {
+      setMessage(`Failed to ${next ? 'pause' : 'resume'}: ${err?.message ?? err}`);
+      setTimeout(() => setMessage(''), 6000);
+    }
   };
 
   const handleSave = async () => {
@@ -496,8 +555,11 @@ export default function BackendsPage() {
                     {scoped.rows.map(b => {
                       const bdef = getBackendTypeDef(b.type);
                       return (
-                        <tr key={b.id}>
-                          <td style={{ fontFamily: 'var(--font-mono)' }}>{b.id}</td>
+                        <tr key={b.id} style={{ opacity: b.paused ? 0.6 : 1 }}>
+                          <td style={{ fontFamily: 'var(--font-mono)' }}>
+                            {b.id}
+                            {b.paused && <span className="badge" style={{ marginLeft: 6 }}>已暂停（本机）</span>}
+                          </td>
                           <td><span style={{ marginRight: 6 }}>{bdef?.icon ?? '?'}</span>{bdef?.label ?? b.type}</td>
                           <td style={{ color: 'var(--text-secondary)' }}>{b.description || '-'}</td>
                           <td style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-muted)' }} title={serializeBackend(b)}>
@@ -506,6 +568,18 @@ export default function BackendsPage() {
                           <td><ConnectionBadge row={b} /></td>
                           <td>
                             <button className="btn btn-sm btn-secondary" onClick={() => handleCopy(b)} title="Copy config">📋</button>
+                            {caps.canEdit && (
+                              <button
+                                className="btn btn-sm btn-secondary"
+                                onClick={() => handleTogglePausedData(b)}
+                                style={{ marginLeft: 4 }}
+                                title={b.paused
+                                  ? '恢复同步：立即做一次全量对账，把暂停期间的差异补齐'
+                                  : '暂停该后端在本机的同步（不影响其它设备，随时可恢复）'}
+                              >
+                                {b.paused ? '▶ Resume' : '⏸ Pause'}
+                              </button>
+                            )}
                             {caps.canEdit && (
                               <button className="btn btn-sm btn-secondary" onClick={() => handleEdit(b)} style={{ marginLeft: 4 }}>Edit</button>
                             )}
@@ -654,10 +728,12 @@ export default function BackendsPage() {
                 const bdef = getBackendTypeDef(b.type);
                 const isPrimary = b.id === primaryBackendId;
                 const isEnabled = isPrimary || (b as any).enabled !== false;
+                const isPaused = (b as any).paused === true;
                 return (
-                  <tr key={b.id} style={{ opacity: isEnabled ? 1 : 0.5 }}>
+                  <tr key={b.id} style={{ opacity: isPaused ? 0.6 : isEnabled ? 1 : 0.5 }}>
                     <td style={{ fontFamily: 'var(--font-mono)' }}>
                       {b.id} {isPrimary && <span className="badge badge-primary" style={{ marginLeft: 4 }}>primary</span>}
+                      {isPaused && <span className="badge" style={{ marginLeft: 4 }}>已暂停（本机）</span>}
                     </td>
                     <td><span style={{ marginRight: 6 }}>{bdef?.icon ?? '?'}</span>{bdef?.label ?? b.type}</td>
                     <td style={{ color: 'var(--text-secondary)' }}>{b.description || '-'}</td>
@@ -668,13 +744,16 @@ export default function BackendsPage() {
                       {isPrimary ? (
                         <span style={{ fontSize: 12, color: 'var(--success)' }}>always on</span>
                       ) : (
-                        <label style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+                        <label
+                          style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}
+                          title="暂停只在本机生效：不写描述符、不随同步传到其它设备；恢复时会立即做一次全量对账"
+                        >
                           <input
                             type="checkbox"
-                            checked={isEnabled}
-                            onChange={() => handleToggleEnabled(b)}
+                            checked={isPaused}
+                            onChange={() => handleTogglePausedConfig(b)}
                           />
-                          {isEnabled ? 'enabled' : 'disabled'}
+                          {isPaused ? '暂停（本机）' : '同步中'}
                         </label>
                       )}
                     </td>
@@ -682,7 +761,7 @@ export default function BackendsPage() {
                       {isPrimary ? (
                         <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>本地主存储</span>
                       ) : (
-                        <ConnectionBadge row={describeBackendConnection(configStates.get(b.id))} />
+                        <ConnectionBadge row={{ ...describeBackendConnection(configStates.get(b.id)), paused: isPaused }} />
                       )}
                     </td>
                     <td>
